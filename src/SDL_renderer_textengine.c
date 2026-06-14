@@ -201,7 +201,7 @@ static AtlasTexture *CreateAtlas(SDL_Renderer *renderer, int atlas_texture_size)
         DestroyAtlas(atlas);
         return NULL;
     }
-    SDL_SetTextureScaleMode(atlas->texture, SDL_SCALEMODE_NEAREST);
+    SDL_SetTextureScaleMode(atlas->texture, SDL_SCALEMODE_LINEAR);
 
     int num_nodes = atlas_texture_size / 4;
     atlas->packing_nodes = (stbrp_node *)SDL_calloc(num_nodes, sizeof(*atlas->packing_nodes));
@@ -935,6 +935,69 @@ bool TTF_DrawRendererText(TTF_Text *text, float x, float y)
             *position++ = maxy;
             *position++ = minx;
             *position++ = maxy;
+        }
+
+        SDL_FColor color;
+        if (sequence->image_type == TTF_IMAGE_ALPHA) {
+            SDL_copyp(&color, &text->internal->color);
+        } else {
+            // Don't alter the color data in the image
+            color.r = 1.0f;
+            color.g = 1.0f;
+            color.b = 1.0f;
+            color.a = text->internal->color.a;
+        }
+
+        SDL_RenderGeometryRaw(renderer,
+                              sequence->texture,
+                              sequence->positions, 2 * sizeof(float),
+                              &color, 0,
+                              sequence->texcoords, 2 * sizeof(float),
+                              sequence->num_rects * 4,
+                              sequence->indices, sequence->num_rects * 6, sizeof(*sequence->indices));
+
+        sequence = sequence->next;
+    }
+    return true;
+}
+
+bool TTF_DrawRendererTextTx(TTF_Text *text, float x, float y, float *tx)
+{
+    if (!text || !text->internal || text->internal->engine->CreateText != CreateText) {
+        return SDL_InvalidParamError("text");
+    }
+
+    // Make sure the text is up to date
+    if (!TTF_UpdateText(text)) {
+        return false;
+    }
+
+    TTF_RendererTextEngineTextData *data = (TTF_RendererTextEngineTextData *)text->internal->engine_text;
+    if (!data) {
+        // Empty string, nothing to do
+        return true;
+    }
+
+    SDL_Renderer *renderer = ((TTF_RendererTextEngineData *)text->internal->engine->userdata)->renderer;
+    AtlasDrawSequence *sequence = data->draw_sequence;
+    while (sequence) {
+        float *position = sequence->positions;
+        for (int i = 0; i < sequence->num_rects; ++i) {
+            const SDL_Rect *dst = &sequence->rects[i];
+
+            float minx = x + dst->x;
+            float maxx = x + dst->x + dst->w;
+            float miny = y + dst->y;
+            float maxy = y + dst->y + dst->h;
+            
+            *position++ = minx * tx[0] + miny * tx[1] + tx[2];
+            *position++ = minx * tx[3] + miny * tx[4] + tx[5];
+            *position++ = maxx * tx[0] + miny * tx[1] + tx[2];
+            *position++ = maxx * tx[3] + miny * tx[4] + tx[5];
+            *position++ = maxx * tx[0] + maxy * tx[1] + tx[2];
+            *position++ = maxx * tx[3] + maxy * tx[4] + tx[5];
+            *position++ = minx * tx[0] + maxy * tx[1] + tx[2];
+            *position++ = minx * tx[3] + maxy * tx[4] + tx[5];
         }
 
         SDL_FColor color;
